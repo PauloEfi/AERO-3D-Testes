@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AERO-3D | Sistema de Passagens Aéreas</title>
+  <link rel="stylesheet" href="/style.css" />
+  <!-- Three.js & OrbitControls via CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <!-- Canvas 3D em tela cheia -->
+  <div id="canvas-container"></div>
+
+  <!-- HUD Superior -->
+  <header class="hud-header">
+    <div class="brand">
+      <span class="pulse-dot"></span>
+      <h1>AERO<span>3D</span></h1>
+      <small>RUST + REDB TELEMETRY BOOKING</small>
+    </div>
+    <div class="hud-stats">
+      <div class="stat-box">
+        <span class="stat-label">ROTAS ATIVAS</span>
+        <span id="stat-voos" class="stat-val">--</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">RESERVAS EMITIDAS</span>
+        <span id="stat-reservas" class="stat-val">--</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Painel Esquerdo: Lista de Voos e Compra -->
+  <aside class="glass-panel left-panel">
+    <h2>Malha Aérea Disponível</h2>
+    <p class="subtitle">Selecione um voo para focar a rota no globo 3D</p>
+    <div id="lista-voos" class="flight-list"></div>
+  </aside>
+
+  <!-- Painel Direito: Emissão de Bilhete & Localizador -->
+  <aside class="glass-panel right-panel">
+    <div id="painel-compra">
+      <h2>Emitir Bilhete</h2>
+      <div id="voo-selecionado-info" class="selected-flight-card">
+        Nenhum voo selecionado
+      </div>
+      <form id="form-compra">
+        <label>Nome Completo do Passageiro</label>
+        <input type="text" id="input-nome" placeholder="Ex: Marina Silva" />
+
+        <label>CPF ou Passaporte</label>
+        <input type="text" id="input-doc" placeholder="Ex: 123.456.789-00" />
+
+        <button type="submit" class="btn-primary">Confirmar Reserva</button>
+      </form>
+      <div id="feedback-msg" class="feedback"></div>
+    </div>
+
+    <hr class="divider" />
+
+    <div id="painel-reservas">
+      <h2>Bilhetes Emitidos (<span id="count-res">0</span>)</h2>
+      <div id="lista-reservas" class="bookings-list"></div>
+    </div>
+  </aside>
+
+  <script src="/app.js"></script>
+</body>
+</html>
