@@ -25,6 +25,34 @@ fn responder_json(req: tiny_http::Request, status: u16, body: String) {
     let _ = req.respond(response);
 }
 
+const NOME_TAM_MIN: usize = 3;
+const NOME_TAM_MAX: usize = 100;
+const DOC_TAM_MIN: usize = 6;
+const DOC_TAM_MAX: usize = 20;
+
+// INC-002: nome com 3..=100 caracteres, ao menos uma letra, apenas letras, espaço, ' ’ - .
+// (aceita acentos decompostos U+0300..U+036F). Barra também < > & " usados em HTML.
+fn nome_valido(nome: &str) -> bool {
+    let tam = nome.chars().count();
+    tam >= NOME_TAM_MIN
+        && tam <= NOME_TAM_MAX
+        && nome.chars().any(|c| c.is_alphabetic())
+        && nome.chars().all(|c| {
+            c.is_alphabetic() || matches!(c, ' ' | '\'' | '\u{2019}' | '-' | '.' | '\u{0300}'..='\u{036F}')
+        })
+}
+
+// INC-002: documento (CPF ou passaporte) com 6..=20 caracteres alfanuméricos, aceitando
+// apenas os separadores usuais ' ' '.' '-' '/'. Não valida dígito verificador de CPF.
+fn documento_valido(doc: &str) -> bool {
+    let tam = doc.chars().filter(|c| c.is_ascii_alphanumeric()).count();
+    tam >= DOC_TAM_MIN
+        && tam <= DOC_TAM_MAX
+        && doc
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '/'))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = db::inicializar_banco()?;
     let server = Server::http("0.0.0.0:8080").expect("Falha ao iniciar servidor na porta 8080");
@@ -60,8 +88,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // API REST: Listar voos
             (Method::Get, "/api/voos") => {
                 match db::buscar_todos_voos(&db) {
-                    // BUG 1 (Manutenção): Retorna inclusive voos inativos (ativo == false) para o frontend
-                    Ok(voos) => responder_json(request, 200, serde_json::to_string(&voos).unwrap()),
+                    // INC-001: expõe apenas rotas ativas; o formato do JSON (array de Voo) não muda
+                    Ok(voos) => {
+                        let ativos: Vec<_> = voos.into_iter().filter(|v| v.ativo).collect();
+                        responder_json(request, 200, serde_json::to_string(&ativos).unwrap())
+                    }
                     Err(e) => responder_json(request, 500, format!(r#"{{"erro":"{}"}}"#, e)),
                 }
             }
@@ -82,7 +113,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 };
 
-                // BUG 2 (Manutenção): Não valida se nome_passageiro ou documento estão vazios/curtos
+                // INC-002: valida e saneia (trim) a identificação do passageiro antes de tocar no banco
+                let nome = payload.nome_passageiro.trim().to_string();
+                let documento = payload.documento.trim().to_string();
+
+                if nome.is_empty() || documento.is_empty() {
+                    responder_json(request, 400, r#"{"erro":"Nome e documento do passageiro são obrigatórios"}"#.into());
+                    continue;
+                }
+                if !nome_valido(&nome) {
+                    responder_json(request, 400, r#"{"erro":"Nome do passageiro inválido"}"#.into());
+                    continue;
+                }
+                if !documento_valido(&documento) {
+                    responder_json(request, 400, r#"{"erro":"Documento inválido: informe CPF ou passaporte"}"#.into());
+                    continue;
+                }
+
                 let mut voo = match db::obter_voo(&db, payload.voo_id) {
                     Ok(Some(v)) => v,
                     _ => {
@@ -91,8 +138,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 };
 
-                // BUG 3 (Manutenção): Permite vender quando assentos_disponiveis == 0 (< 0 em vez de <= 0)
-                if voo.assentos_disponiveis < 0 {
+                // INC-001: impede compra direta via API em rota desativada
+                if !voo.ativo {
+                    responder_json(request, 409, r#"{"erro":"Voo inativo: rota desativada da malha aérea"}"#.into());
+                    continue;
+                }
+
+                // INC-003: fronteira corrigida (< 0 -> <= 0); bloqueia no 0º assento e saldos já negativos
+                if voo.assentos_disponiveis <= 0 {
                     responder_json(request, 409, r#"{"erro":"Voo lotado"}"#.into());
                     continue;
                 }
@@ -100,8 +153,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let localizador = gerar_localizador();
                 let reserva = Reserva {
                     codigo_localizador: localizador.clone(),
-                    nome_passageiro: payload.nome_passageiro,
-                    documento: payload.documento,
+                    nome_passageiro: nome,
+                    documento,
                     voo_id: voo.id,
                 };
 
